@@ -1,28 +1,79 @@
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
-  name: kube-prometheus-stack 
+  name: kube-prometheus-stack
   namespace: kube-system
 
 # see, e.g., https://docs.k3s.io/add-ons/helm
+# Deliberately kept lean: the chart is huge (thousands of lines of default values),
+# we only override what is needed for the lab environment.
 
 spec:
   chart: kube-prometheus-stack
   repo: https://prometheus-community.github.io/helm-charts
-  version: 80.2.0
+  version: 94.3.0
   targetNamespace: monitoring
   createNamespace: true
   valuesContent: |-
+    # RKE2 + Cilium: these control plane components cannot be scraped with the default settings
+    # (no kube-proxy, metrics only on localhost) and would only produce permanently red targets/alerts.
+    kubeControllerManager:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    kubeEtcd:
+      enabled: false
+
     grafana:
       enabled: true
       service:
         type: LoadBalancer
+      # Grafana 12 installs plugins from the internet on startup; without a fast connection this blocks the start
+      env:
+        GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      resources:
+        requests: {cpu: 50m, memory: 200Mi}
+        limits: {memory: 400Mi}
+      # Loki from the logging namespace as a second data source in THIS Grafana (instead of a second Grafana instance)
+      additionalDataSources:
+        - name: Loki
+          type: loki
+          access: proxy
+          url: http://loki.logging.svc.cluster.local:3100
+
     prometheus:
       prometheusSpec:
-        retention: 30d
-        storageSpec:
-          volumeClaimTemplate:
-            spec:
-              resources:
-                requests:
-                  storage: 10Gi
+        retention: 2d
+        resources:
+          requests: {cpu: 100m, memory: 400Mi}
+          limits: {memory: 800Mi}
+        # no PVC: lab data is ephemeral, no volumes (retain) are left behind
+        # also pick up rules/ServiceMonitors from other namespaces (e.g., own alerts of the students)
+        ruleSelectorNilUsesHelmValues: false
+        serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
+
+    alertmanager:
+      alertmanagerSpec:
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 100Mi}
+
+    prometheusOperator:
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 200Mi}
+
+    kube-state-metrics:
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 100Mi}
+
+    prometheus-node-exporter:
+      # hostNetwork on port 9100 is not reachable between the nodes (security group/Cilium) -> use the pod network
+      hostNetwork: false
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {memory: 50Mi}

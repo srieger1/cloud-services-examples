@@ -1,0 +1,19 @@
+# Example alert: fires if the deployment "web" has no available pod anymore.
+# Rules like this are picked up by the Prometheus from monitoring.yaml in all namespaces.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: web-alerts
+  namespace: default
+spec:
+  groups:
+    - name: web
+      rules:
+        - alert: WebDown
+          expr: kube_deployment_status_replicas_available{deployment="web"} < 1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Deployment web has no available pod"
+            action: "kubectl describe deployment web; check pods/events, roll back if necessary"

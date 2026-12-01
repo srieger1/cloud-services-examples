@@ -1,26 +1,119 @@
+# Loki (log storage) + Grafana Alloy (agent, successor of the deprecated Promtail).
+# The logs are shown in the Grafana from monitoring.yaml (data source "Loki").
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
-  name: loki-stack
+  name: loki
   namespace: kube-system
-
-# see, e.g., https://docs.k3s.io/add-ons/helm
-# chart is deprecated TODO: move to loki
-
 spec:
-  chart: loki-stack 
-  repo: https://grafana.github.io/helm-charts 
-  version: 2.10.3
+  chart: loki
+  repo: https://grafana.github.io/helm-charts
+  version: 7.7.0
   targetNamespace: logging
   createNamespace: true
   valuesContent: |-
-    grafana:
-      enabled: true
-      service:
-        type: LoadBalancer
+    deploymentMode: SingleBinary
     loki:
+      auth_enabled: false
+      commonConfig:
+        replication_factor: 1
+      storage:
+        type: filesystem
+      schemaConfig:
+        configs:
+          - from: "2024-04-01"
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: loki_index_
+              period: 24h
+      limits_config:
+        retention_period: 48h
+      compactor:
+        retention_enabled: true
+        delete_request_store: filesystem
+    singleBinary:
+      replicas: 1
+      resources:
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {memory: 512Mi}
       persistence:
-        enabled: true
-        size: 10Gi
-    promtail:
-      enabled: true
+        enabled: false   # no Cinder volume (quota!); logs are lost when the pod is restarted
+      # without a PVC the chart does not mount a writable /var/loki (read-only root fs) -> use an emptyDir
+      extraVolumes:
+        - name: storage
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: storage
+          mountPath: /var/loki
+    # disable everything distributed/optional (the chart defaults to a distributed setup with caches, MinIO etc.)
+    backend: {replicas: 0}
+    read: {replicas: 0}
+    write: {replicas: 0}
+    ingester: {replicas: 0}
+    querier: {replicas: 0}
+    queryFrontend: {replicas: 0}
+    queryScheduler: {replicas: 0}
+    distributor: {replicas: 0}
+    compactor: {replicas: 0}
+    indexGateway: {replicas: 0}
+    bloomCompactor: {replicas: 0}
+    bloomGateway: {replicas: 0}
+    chunksCache: {enabled: false}
+    resultsCache: {enabled: false}
+    gateway: {enabled: false}
+    minio: {enabled: false}
+    lokiCanary: {enabled: false}
+    test: {enabled: false}
+    monitoring:
+      selfMonitoring: {enabled: false}
+      lokiCanary: {enabled: false}
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: alloy
+  namespace: kube-system
+spec:
+  chart: alloy
+  repo: https://grafana.github.io/helm-charts
+  version: 1.16.0
+  targetNamespace: logging
+  createNamespace: true
+  valuesContent: |-
+    controller:
+      type: daemonset
+    alloy:
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 200Mi}
+      configMap:
+        content: |-
+          discovery.kubernetes "pods" {
+            role = "pod"
+          }
+          discovery.relabel "pods" {
+            targets = discovery.kubernetes.pods.targets
+            rule {
+              source_labels = ["__meta_kubernetes_namespace"]
+              target_label  = "namespace"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_name"]
+              target_label  = "pod"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_container_name"]
+              target_label  = "container"
+            }
+          }
+          loki.source.kubernetes "pods" {
+            targets    = discovery.relabel.pods.output
+            forward_to = [loki.write.default.receiver]
+          }
+          loki.write "default" {
+            endpoint {
+              url = "http://loki.logging.svc.cluster.local:3100/loki/api/v1/push"
+            }
+          }
