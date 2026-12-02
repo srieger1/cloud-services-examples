@@ -4,9 +4,10 @@ In this lab you deploy a monitoring and logging stack to your RKE2 cluster using
 
 > [!WARNING]
 > A single worker with the minimalistic disk size of 8GB for the pods is not enough to hold argocd/fluxcd, the calendar app and also monitoring and logging! Disk Pressure is leading pods to be evicted (killed).
-> Easiest fix is to increase the `node_count` for workers in terraform and/or increasing the disk volume size. A short demo with three workers and killing one of them is shown in the lab session.
+> Easiest fix is to increase `nodes_count` for the workers in terraform and/or the size of the RKE2 data volume (`rke2_volume_size`, 8 GB by default). A short demo with three workers and killing one of them is shown in the lab session.
 >
-> We also have another fix to speed up the installation of the workers now. Some of the global Ubuntu mirrors either lag or suffer from packet loss. Now for new installations, the german Ubuntu mirror is injected in cloud-init.
+> We also speed up the installation of new workers: some of the global Ubuntu mirrors are overloaded (HTTP 503) or stall.
+> New nodes now use the German Ubuntu mirror (`apt_mirror` in terraform, injected via cloud-init). This only applies to newly created nodes and requires the current version of the terraform module.
 
 | Part | Chart | Namespace | Purpose |
 |---|---|---|---|
