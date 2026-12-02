@@ -2,6 +2,12 @@
 
 In this lab you deploy a monitoring and logging stack to your RKE2 cluster using the automatic Helm chart installation of RKE2 (see https://docs.k3s.io/add-ons/helm): `HelmChart` resources in `kube-system` are picked up by the built-in helm-controller and installed into the target namespace.
 
+> [!WARNING]
+> A single worker with the minimalistic disk size of 8GB for the pods is not enough to hold argocd/fluxcd, the calendar app and also monitoring and logging! Disk Pressure is leading pods to be evicted (killed).
+> Easiest fix is to increase the `node_count` for workers in terraform and/or increasing the disk volume size. A short demo with three workers and killing one of them is shown in the lab session.
+>
+> We also have another fix to speed up the installation of the workers now. Some of the global Ubuntu mirrors either lag or suffer from packet loss. Now for new installations, the german Ubuntu mirror is injected in cloud-init.
+
 | Part | Chart | Namespace | Purpose |
 |---|---|---|---|
 | `monitoring.yaml` | `kube-prometheus-stack` | `monitoring` | Prometheus, Alertmanager, Grafana, node-exporter, kube-state-metrics |
